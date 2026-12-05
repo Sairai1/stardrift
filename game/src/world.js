@@ -210,7 +210,7 @@ export function createWorld(seed) {
           state.credits += p.credits;
           state.data += p.amount;
           state.pulses.push({ x: p.x, y: p.y, r: p.radius, maxR: p.radius + 150, life: 0.9, maxLife: 0.9 });
-          burst(p.x, p.y, '#7fd4ff', 26, 120, 0.8);
+          burst(p.x, p.y, '#7fd4ff', 36, 120, 0.8);
           stamp(`Surveyed ${p.name}: +${p.amount} ${p.resource}.`);
           events |= EVENT_SURVEY;
           if (state.surveyed === PLANETS.length) {
@@ -248,7 +248,7 @@ export function createWorld(seed) {
           state.creditFrac -= whole;
         }
         if (state.time % 0.09 < dt) {
-          burst(best.x, best.y, '#ffd76a', 7, 80, 0.5);
+          burst(best.x, best.y, '#ffd76a', 12, 80, 0.5);
         }
         events |= EVENT_MINE;
       }

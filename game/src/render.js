@@ -14,18 +14,31 @@ export const SCREEN_COMPLETE = 'complete';
 function makeSky(seed) {
   const random = createRandom(seed ^ 0x9e3779b9);
   const stars = [];
-  for (let i = 0; i < 240; i += 1) {
+  for (let i = 0; i < 280; i += 1) {
     stars.push({
       x: random.range(0, FIELD.width), y: random.range(0, FIELD.height),
       r: random.range(0.5, 1.9), base: random.range(0.35, 1),
       speed: random.range(0.6, 2.4), phase: random.range(0, Math.PI * 2),
       color: random.pick(['#ffffff', '#cfe4ff', '#ffe9c4', '#ffb8d1']),
+      hero: false,
+    });
+  }
+  // A few bright hero stars with a sparkle, for depth.
+  for (let i = 0; i < 12; i += 1) {
+    stars.push({
+      x: random.range(40, FIELD.width - 40), y: random.range(40, FIELD.height - 40),
+      r: random.range(2.0, 2.8), base: random.range(0.8, 1),
+      speed: random.range(0.5, 1.2), phase: random.range(0, Math.PI * 2),
+      color: random.pick(['#ffffff', '#cfe4ff', '#ffe9c4']),
+      hero: true,
     });
   }
   const nebulae = [
-    { x: 220, y: 180, r: 340, color: 'rgba(88,60,180,0.20)' },
-    { x: 1060, y: 560, r: 380, color: 'rgba(20,120,140,0.16)' },
-    { x: 700, y: 90, r: 300, color: 'rgba(180,60,120,0.13)' },
+    { x: 220, y: 180, r: 380, color: 'rgba(96,64,200,0.24)' },
+    { x: 1060, y: 560, r: 420, color: 'rgba(20,130,150,0.20)' },
+    { x: 700, y: 90, r: 340, color: 'rgba(200,70,130,0.16)' },
+    { x: 1180, y: 120, r: 260, color: 'rgba(40,90,220,0.14)' },
+    { x: 120, y: 620, r: 300, color: 'rgba(220,140,50,0.10)' },
   ];
   return { stars, nebulae };
 }
@@ -57,6 +70,20 @@ export function createRenderer(canvas) {
     bg.addColorStop(1, '#03040a');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+    // A faint diagonal milky-way band, for depth behind everything.
+    ctx.save();
+    ctx.translate(FIELD.width / 2, FIELD.height / 2);
+    ctx.rotate(-0.45);
+    ctx.scale(1, 0.28);
+    const band = ctx.createRadialGradient(0, 0, 0, 0, 0, 720);
+    band.addColorStop(0, 'rgba(140,160,255,0.10)');
+    band.addColorStop(0.6, 'rgba(120,140,240,0.05)');
+    band.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = band;
+    ctx.beginPath();
+    ctx.arc(0, 0, 720, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
     for (const n of sky.nebulae) {
       const g = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.r);
       g.addColorStop(0, n.color);
@@ -71,18 +98,36 @@ export function createRenderer(canvas) {
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
       ctx.fill();
+      if (s.hero) {
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 1;
+        const len = s.r * 4;
+        ctx.beginPath();
+        ctx.moveTo(s.x - len, s.y);
+        ctx.lineTo(s.x + len, s.y);
+        ctx.moveTo(s.x, s.y - len);
+        ctx.lineTo(s.x, s.y + len);
+        ctx.stroke();
+      }
     }
     ctx.globalAlpha = 1;
   }
 
   function drawPlanet(p, time) {
-    // Atmosphere halo.
-    const halo = ctx.createRadialGradient(p.x, p.y, p.radius * 0.7, p.x, p.y, p.radius * 1.7);
+    // Atmosphere halo: a wide soft glow plus a tighter bright inner halo.
+    const halo = ctx.createRadialGradient(p.x, p.y, p.radius * 0.7, p.x, p.y, p.radius * 2.0);
     halo.addColorStop(0, p.glow);
     halo.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, p.radius * 1.7, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, p.radius * 2.0, 0, Math.PI * 2);
+    ctx.fill();
+    const innerHalo = ctx.createRadialGradient(p.x, p.y, p.radius * 0.9, p.x, p.y, p.radius * 1.35);
+    innerHalo.addColorStop(0, p.glow);
+    innerHalo.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = innerHalo;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius * 1.35, 0, Math.PI * 2);
     ctx.fill();
 
     // Survey ring: dashed while open, solid green once surveyed, with progress arc.
@@ -135,14 +180,57 @@ export function createRenderer(canvas) {
       ctx.ellipse(bx, by, b.r * p.radius, b.r * p.radius * 0.62, b.angle, 0, Math.PI * 2);
       ctx.fill();
     }
-    if (p.detail === 'lava') {
-      ctx.strokeStyle = 'rgba(255,190,80,0.75)';
-      ctx.lineWidth = 1.6;
+    if (p.detail === 'dunes') {
+      // Wind streaks across the face.
+      ctx.strokeStyle = 'rgba(255,230,170,0.35)';
+      ctx.lineWidth = 2;
       for (let i = 0; i < 3; i += 1) {
+        const yy = p.y - p.radius * 0.35 + i * p.radius * 0.32;
         ctx.beginPath();
-        ctx.moveTo(p.x - p.radius * 0.5 + i * p.radius * 0.4, p.y - p.radius * 0.3);
-        ctx.lineTo(p.x - p.radius * 0.2 + i * p.radius * 0.3, p.y + p.radius * 0.5);
+        ctx.arc(p.x, yy, p.radius * 0.55, Math.PI * 1.15, Math.PI * 1.85);
         ctx.stroke();
+      }
+    }
+    if (p.detail === 'ocean') {
+      // Soft cloud swirls over the light blotches.
+      for (const b of p.blotches) {
+        if (!b.light) continue;
+        const bx = p.x + Math.cos(b.angle) * b.dist * p.radius;
+        const by = p.y + Math.sin(b.angle) * b.dist * p.radius;
+        ctx.fillStyle = 'rgba(255,255,255,0.20)';
+        ctx.beginPath();
+        ctx.ellipse(bx, by, b.r * p.radius * 1.7, b.r * p.radius * 0.9, b.angle, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (p.detail === 'lava') {
+      ctx.strokeStyle = 'rgba(255,190,80,0.85)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 5; i += 1) {
+        ctx.beginPath();
+        ctx.moveTo(p.x - p.radius * 0.55 + i * p.radius * 0.26, p.y - p.radius * 0.35);
+        ctx.lineTo(p.x - p.radius * 0.28 + i * p.radius * 0.22, p.y + p.radius * 0.55);
+        ctx.stroke();
+      }
+      // A glowing vent.
+      const vent = ctx.createRadialGradient(p.x + p.radius * 0.3, p.y + p.radius * 0.1, 0, p.x + p.radius * 0.3, p.y + p.radius * 0.1, p.radius * 0.28);
+      vent.addColorStop(0, 'rgba(255,220,120,0.9)');
+      vent.addColorStop(1, 'rgba(255,120,40,0)');
+      ctx.fillStyle = vent;
+      ctx.beginPath();
+      ctx.arc(p.x + p.radius * 0.3, p.y + p.radius * 0.1, p.radius * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (p.detail === 'jungle') {
+      // Bright canopy glints over the light blotches.
+      for (const b of p.blotches) {
+        if (!b.light) continue;
+        const bx = p.x + Math.cos(b.angle) * b.dist * p.radius;
+        const by = p.y + Math.sin(b.angle) * b.dist * p.radius;
+        ctx.fillStyle = 'rgba(150,255,120,0.30)';
+        ctx.beginPath();
+        ctx.ellipse(bx, by, b.r * p.radius * 0.9, b.r * p.radius * 0.55, b.angle, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
     if (p.detail === 'ice') {
@@ -150,13 +238,51 @@ export function createRenderer(canvas) {
       ctx.beginPath();
       ctx.ellipse(p.x, p.y - p.radius * 0.78, p.radius * 0.62, p.radius * 0.24, 0, 0, Math.PI * 2);
       ctx.fill();
+      // Thin ice cracks radiating from the cap.
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 3; i += 1) {
+        const a = Math.PI * (1.15 + i * 0.28);
+        ctx.beginPath();
+        ctx.moveTo(p.x + Math.cos(a) * p.radius * 0.55, p.y + Math.sin(a) * p.radius * 0.55);
+        ctx.lineTo(p.x + Math.cos(a) * p.radius * 0.95, p.y + Math.sin(a) * p.radius * 0.95);
+        ctx.stroke();
+      }
     }
+    if (p.detail === 'rings') {
+      // Horizontal storm bands across the gas giant.
+      const bands = [
+        { y: -0.42, h: 0.13, c: 'rgba(90,58,138,0.38)' },
+        { y: -0.12, h: 0.17, c: 'rgba(220,200,255,0.28)' },
+        { y: 0.22, h: 0.12, c: 'rgba(90,58,138,0.32)' },
+        { y: 0.48, h: 0.10, c: 'rgba(220,200,255,0.22)' },
+      ];
+      for (const b of bands) {
+        ctx.fillStyle = b.c;
+        ctx.fillRect(p.x - p.radius, p.y + b.y * p.radius, p.radius * 2, b.h * p.radius);
+      }
+    }
+    // Specular highlight, top-left.
+    const spec = ctx.createRadialGradient(p.x - p.radius * 0.35, p.y - p.radius * 0.42, 0, p.x - p.radius * 0.35, p.y - p.radius * 0.42, p.radius * 0.4);
+    spec.addColorStop(0, 'rgba(255,255,255,0.20)');
+    spec.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = spec;
+    ctx.fillRect(p.x - p.radius, p.y - p.radius, p.radius * 2, p.radius * 2);
     // Night side shading.
     const night = ctx.createRadialGradient(p.x + p.radius * 0.45, p.y + p.radius * 0.5, p.radius * 0.2, p.x, p.y, p.radius * 1.1);
     night.addColorStop(0, 'rgba(0,0,10,0.34)');
     night.addColorStop(1, 'rgba(0,0,10,0)');
     ctx.fillStyle = night;
     ctx.fillRect(p.x - p.radius, p.y - p.radius, p.radius * 2, p.radius * 2);
+    ctx.restore();
+
+    // Rim light on the lit (top-left) limb.
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius * 0.97, Math.PI * 0.92, Math.PI * 1.58);
+    ctx.stroke();
     ctx.restore();
 
     if (p.ringed) {
@@ -172,6 +298,11 @@ export function createRenderer(canvas) {
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.ellipse(0, 0, p.radius * 1.62, p.radius * 0.42, 0, 0, Math.PI);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(230,215,255,0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.radius * 2.15, p.radius * 0.56, 0, 0, Math.PI);
       ctx.stroke();
       ctx.restore();
     }
@@ -280,12 +411,20 @@ export function createRenderer(canvas) {
     }
     ctx.closePath();
     ctx.fill();
+    // A lit rim around the rock so it reads against the dark field.
+    ctx.strokeStyle = 'rgba(255,235,200,0.4)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
     ctx.beginPath();
     ctx.arc(-a.r * 0.2, a.r * 0.15, a.r * 0.22, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
     ctx.arc(a.r * 0.3, -a.r * 0.25, a.r * 0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,235,200,0.28)';
+    ctx.beginPath();
+    ctx.arc(a.r * 0.05, a.r * 0.4, a.r * 0.12, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
     // The ore figure only near the ship: the map stays readable and the label never
@@ -302,18 +441,36 @@ export function createRenderer(canvas) {
     const ship = state.ship;
     ctx.save();
     ctx.translate(ship.x, ship.y);
-    // Engine flame, flickering with the clock.
+    // A soft glow behind the ship so it reads against the dark field.
+    const shipGlow = ctx.createRadialGradient(0, 0, 0, 0, 0, 34);
+    shipGlow.addColorStop(0, 'rgba(140,220,255,0.22)');
+    shipGlow.addColorStop(1, 'rgba(140,220,255,0)');
+    ctx.fillStyle = shipGlow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 34, 0, Math.PI * 2);
+    ctx.fill();
+    // Engine flame, flickering with the clock: a long orange tongue with a white-hot core.
     if (ship.thrusting) {
       const flick = 0.75 + 0.25 * Math.sin(time * 42 + ship.x);
-      const flame = ctx.createLinearGradient(-14, 0, -14 - 30 * flick, 0);
+      const flame = ctx.createLinearGradient(-14, 0, -14 - 42 * flick, 0);
       flame.addColorStop(0, 'rgba(255,220,120,0.95)');
       flame.addColorStop(0.5, 'rgba(255,140,60,0.8)');
       flame.addColorStop(1, 'rgba(255,80,40,0)');
       ctx.fillStyle = flame;
       ctx.beginPath();
-      ctx.moveTo(-12, -5);
-      ctx.lineTo(-14 - 30 * flick, 0);
-      ctx.lineTo(-12, 5);
+      ctx.moveTo(-12, -6);
+      ctx.lineTo(-14 - 42 * flick, 0);
+      ctx.lineTo(-12, 6);
+      ctx.closePath();
+      ctx.fill();
+      const core = ctx.createLinearGradient(-12, 0, -12 - 22 * flick, 0);
+      core.addColorStop(0, 'rgba(255,255,230,0.95)');
+      core.addColorStop(1, 'rgba(255,200,90,0)');
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.moveTo(-11, -3);
+      ctx.lineTo(-12 - 22 * flick, 0);
+      ctx.lineTo(-11, 3);
       ctx.closePath();
       ctx.fill();
     }
@@ -344,7 +501,8 @@ export function createRenderer(canvas) {
     ctx.fill();
     ctx.restore();
 
-    // Mining beam to the rock being worked.
+    // Mining beam to the rock being worked: a wide glow, a bright beam and a white core,
+    // with a starburst where it bites the rock.
     if (state.mining) {
       const a = state.mining;
       ctx.save();
@@ -353,17 +511,47 @@ export function createRenderer(canvas) {
       beam.addColorStop(0, 'rgba(255,215,106,0.9)');
       beam.addColorStop(1, 'rgba(255,215,106,0.15)');
       ctx.strokeStyle = beam;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 8;
+      ctx.globalAlpha = 0.3;
       ctx.beginPath();
       ctx.moveTo(ship.x, ship.y);
       ctx.lineTo(a.x, a.y);
       ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(ship.x, ship.y);
+      ctx.lineTo(a.x, a.y);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,230,0.95)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(ship.x, ship.y);
+      ctx.lineTo(a.x, a.y);
+      ctx.stroke();
+      // Impact starburst at the rock.
+      const hit = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, 22);
+      hit.addColorStop(0, 'rgba(255,230,150,0.9)');
+      hit.addColorStop(1, 'rgba(255,200,80,0)');
+      ctx.fillStyle = hit;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,240,180,0.9)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i += 1) {
+        const ang = (i / 4) * Math.PI * 2 + state.time * 2;
+        ctx.beginPath();
+        ctx.moveTo(a.x + Math.cos(ang) * 8, a.y + Math.sin(ang) * 8);
+        ctx.lineTo(a.x + Math.cos(ang) * 20, a.y + Math.sin(ang) * 20);
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
 
   function bar(x, y, w, h, frac, good, warn, label, value) {
-    ctx.fillStyle = 'rgba(6,10,20,0.72)';
+    ctx.fillStyle = 'rgba(6,10,20,0.78)';
     ctx.fillRect(x, y, w, h + 16);
     ctx.strokeStyle = 'rgba(127,212,255,0.3)';
     ctx.lineWidth = 1;
@@ -411,7 +599,7 @@ export function createRenderer(canvas) {
       ctx.font = '600 11px system-ui, sans-serif';
       const lw = ctx.measureText(label).width;
       const w = 12 + lw + 8 + vw + 12;
-      ctx.fillStyle = 'rgba(6,10,20,0.72)';
+      ctx.fillStyle = 'rgba(6,10,20,0.78)';
       ctx.fillRect(fx - w, 14, w, 30);
       ctx.strokeStyle = 'rgba(127,212,255,0.3)';
       ctx.lineWidth = 1;
@@ -420,7 +608,7 @@ export function createRenderer(canvas) {
       ctx.fillStyle = '#9fc6e8';
       ctx.fillText(label, fx - w + 12, 33);
       ctx.textAlign = 'right';
-      ctx.fillStyle = '#eaf4ff';
+      ctx.fillStyle = label === 'WORLDS' && state.surveyed === 6 ? '#7dff9a' : '#eaf4ff';
       ctx.font = '700 14px system-ui, sans-serif';
       ctx.fillText(value, fx - 12, 34);
       fx -= w + 8;
@@ -430,7 +618,7 @@ export function createRenderer(canvas) {
     const total = Math.floor(state.time);
     const clock = `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
     ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(6,10,20,0.72)';
+    ctx.fillStyle = 'rgba(6,10,20,0.78)';
     ctx.fillRect(FIELD.width / 2 - 90, FIELD.height - 44, 180, 30);
     ctx.strokeStyle = 'rgba(127,212,255,0.3)';
     ctx.strokeRect(FIELD.width / 2 - 89.5, FIELD.height - 43.5, 179, 29);
@@ -444,7 +632,7 @@ export function createRenderer(canvas) {
     const logY = 104;
     const rows = state.log.slice(-6);
     const logH = 34 + rows.length * 20;
-    ctx.fillStyle = 'rgba(6,10,20,0.72)';
+    ctx.fillStyle = 'rgba(6,10,20,0.78)';
     ctx.fillRect(logX, logY, logW, logH);
     ctx.strokeStyle = 'rgba(127,212,255,0.3)';
     ctx.strokeRect(logX + 0.5, logY + 0.5, logW - 1, logH - 1);
@@ -492,7 +680,10 @@ export function createRenderer(canvas) {
     ctx.textAlign = 'center';
     ctx.fillStyle = title;
     ctx.font = '800 92px system-ui, sans-serif';
+    ctx.shadowColor = 'rgba(127,212,255,0.7)';
+    ctx.shadowBlur = 28;
     ctx.fillText('STARDRIFT', FIELD.width / 2, 250);
+    ctx.shadowBlur = 0;
     ctx.fillStyle = '#cfe6ff';
     ctx.font = '300 26px system-ui, sans-serif';
     ctx.fillText('D E E P   F I E L D   S U R V E Y', FIELD.width / 2, 296);
@@ -599,6 +790,17 @@ export function createRenderer(canvas) {
     for (const c of state.cells) {
       if (!c.active) continue;
       const pulse = 0.6 + 0.4 * Math.sin(state.time * 3 + c.phase);
+      // A green glow halo so the pickup reads at a glance.
+      ctx.save();
+      ctx.globalAlpha = pulse * 0.5;
+      const cellGlow = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, 28);
+      cellGlow.addColorStop(0, 'rgba(125,255,154,0.5)');
+      cellGlow.addColorStop(1, 'rgba(125,255,154,0)');
+      ctx.fillStyle = cellGlow;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
       ctx.save();
       ctx.globalAlpha = pulse;
       ctx.fillStyle = '#7dff9a';
