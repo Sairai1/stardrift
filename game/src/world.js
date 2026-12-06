@@ -2,7 +2,7 @@
 // game — survey six worlds, mine the rocks, mind fuel and hull, and bring the finds home in
 // the log. Fixed 1/60 s steps, no Date.now and no Math.random inside a step, so the same
 // seed and the same inputs always play the same game.
-import { ASTEROID_COUNT, CELL_COUNT, DOCK_RADIUS, FIELD, LOW_FUEL, ORE_PRICE, PLANETS, SHIP, STATION, SURVEY_RADIUS, SURVEY_SECONDS } from './config.js';
+import { ASTEROID_COUNT, CELL_COUNT, COMET_CROSS, COMET_PERIOD, DOCK_RADIUS, FIELD, LOW_FUEL, ORE_PRICE, PLANETS, RELICS, RELIC_COUNT, RELIC_RADIUS, SHIP, STATION, SURVEY_RADIUS, SURVEY_SECONDS } from './config.js';
 import { createRandom } from './random.js';
 
 export const EVENT_MINE = 1;
@@ -11,6 +11,18 @@ export const EVENT_HIT = 4;
 export const EVENT_OVER = 8;
 export const EVENT_WIN = 16;
 export const EVENT_FUEL = 32;
+export const EVENT_RELIC = 64;
+
+/** Where the comet is at this clock time, or null between crossings: top-left to bottom-right. */
+export function cometAt(time) {
+  const u = (time % COMET_PERIOD) / COMET_CROSS;
+  if (u > 1) return null;
+  return {
+    x: -80 + u * 1440,
+    y: 40 + u * 640 + Math.sin(u * Math.PI) * 40,
+    u,
+  };
+}
 
 function buildPlanets(random) {
   return PLANETS.map((def) => {
@@ -30,13 +42,35 @@ function buildPlanets(random) {
 
 function buildAsteroids(random) {
   const list = [];
+  // Open mid-field spots for rocks whose first draw lands in a planet's or the station's
+  // lane: the old fallback clumped them on the left edge and left the middle empty.
+  const openSpots = [[480, 230], [800, 230], [480, 500], [800, 500], [500, 470], [780, 470]];
+  let fallback = 0;
+  const clearOf = (x, y) => {
+    if (Math.hypot(x - STATION.x, y - STATION.y) <= 130) return false;
+    for (const p of PLANETS) if (Math.hypot(x - p.x, y - p.y) < p.radius + 90) return false;
+    return true;
+  };
   for (let i = 0; i < ASTEROID_COUNT; i += 1) {
     let x = random.range(70, FIELD.width - 70);
     let y = random.range(70, FIELD.height - 70);
     // Keep the lanes around the station and the planets clear at the start.
-    let clear = Math.hypot(x - STATION.x, y - STATION.y) > 130;
-    for (const p of PLANETS) if (Math.hypot(x - p.x, y - p.y) < p.radius + 90) clear = false;
-    if (!clear) { x = random.range(70, 300); y = random.range(70, FIELD.height - 70); }
+    if (!clearOf(x, y)) {
+      // Retry in the open mid-field before falling back to a fixed spot, so the
+      // rocks spread across the field instead of piling onto a few points.
+      let placed = false;
+      for (let t = 0; t < 12; t += 1) {
+        const cx = random.range(350, 930);
+        const cy = random.range(150, 570);
+        if (clearOf(cx, cy)) { x = cx; y = cy; placed = true; break; }
+      }
+      if (!placed) {
+        const s = openSpots[fallback % openSpots.length];
+        fallback += 1;
+        x = s[0] + random.range(-40, 40);
+        y = s[1] + random.range(-40, 40);
+      }
+    }
     const verts = [];
     const n = 9;
     for (let k = 0; k < n; k += 1) verts.push(random.range(0.72, 1.15));
@@ -60,6 +94,35 @@ function buildCells(random) {
   return list;
 }
 
+function buildRelics(random) {
+  // Open mid-field zones the flight lanes cross, spread across the field so the finds are
+  // not all on one side: the list is rotated by a seeded offset, then taken in order.
+  const zones = [
+    [810, 230], [470, 500], [930, 360], [470, 230],
+    [810, 500], [350, 360], [640, 250], [640, 470],
+  ];
+  const offset = Math.floor(random.next() * zones.length);
+  const ordered = zones.slice(offset).concat(zones.slice(0, offset));
+  const list = [];
+  for (let i = 0; i < RELIC_COUNT; i += 1) {
+    const def = RELICS[i % RELICS.length];
+    let x = 0;
+    let y = 0;
+    let placed = false;
+    for (const zone of ordered) {
+      const cx = zone[0] + random.range(-50, 50);
+      const cy = zone[1] + random.range(-50, 50);
+      let clear = Math.hypot(cx - STATION.x, cy - STATION.y) > 150;
+      for (const p of PLANETS) if (Math.hypot(cx - p.x, cy - p.y) < p.radius + 70) clear = false;
+      for (const r of list) if (Math.hypot(cx - r.x, cy - r.y) < 90) clear = false;
+      if (clear) { x = cx; y = cy; placed = true; break; }
+    }
+    if (!placed) { x = 120 + i * 60; y = 360; }
+    list.push({ ...def, x, y, recovered: false, phase: random.range(0, Math.PI * 2) });
+  }
+  return list;
+}
+
 export function createWorld(seed) {
   const state = {
     seed,
@@ -68,12 +131,14 @@ export function createWorld(seed) {
     planets: [],
     asteroids: [],
     cells: [],
+    relics: [],
     particles: [],
     pulses: [],
     log: [],
     credits: 0,
     ore: 0,
     data: 0,
+    relicsRecovered: 0,
     surveyed: 0,
     over: false,
     won: false,
@@ -99,6 +164,7 @@ export function createWorld(seed) {
     state.planets = buildPlanets(random);
     state.asteroids = buildAsteroids(random);
     state.cells = buildCells(random);
+    state.relics = buildRelics(random);
     state.particles = [];
     state.pulses = [];
     state.log = [];
@@ -106,6 +172,7 @@ export function createWorld(seed) {
     state.ore = 0;
     state.creditFrac = 0;
     state.data = 0;
+    state.relicsRecovered = 0;
     state.surveyed = 0;
     state.over = false;
     state.won = false;
@@ -150,6 +217,18 @@ export function createWorld(seed) {
       ship.angle = -Math.PI / 2 + Math.sin(state.time * 0.25) * 0.12;
       updateFx(dt);
       return 0;
+    }
+
+    // The comet's tail: two fading sparks per step at the head, trailing behind it.
+    const comet = cometAt(state.time);
+    if (comet) {
+      for (let k = 0; k < 2; k += 1) {
+        state.particles.push({
+          x: comet.x + ((state.time * 791 + k * 173) % 26) - 13,
+          y: comet.y + ((state.time * 613 + k * 211) % 26) - 13,
+          vx: -30, vy: -14, life: 0.8, maxLife: 0.8, size: 2.2, color: k ? '#7fb6ff' : '#cfe6ff',
+        });
+      }
     }
 
     // Thrust: a vector from keys or from the autopilot, with inertia and drag.
@@ -263,6 +342,20 @@ export function createWorld(seed) {
         state.lowFuelWarned = ship.fuel <= LOW_FUEL;
         burst(c.x, c.y, '#7dff9a', 14, 80, 0.6);
         stamp('Fuel cell recovered: +35 fuel.');
+      }
+    }
+    // Ancient relics: fly close and the find is yours.
+    for (const r of state.relics) {
+      if (r.recovered) continue;
+      if (Math.hypot(ship.x - r.x, ship.y - r.y) < RELIC_RADIUS) {
+        r.recovered = true;
+        state.relicsRecovered += 1;
+        state.data += r.data;
+        state.credits += r.credits;
+        state.pulses.push({ x: r.x, y: r.y, r: 10, maxR: 120, life: 0.9, maxLife: 0.9 });
+        burst(r.x, r.y, '#ffd76a', 24, 110, 0.8);
+        stamp(`Recovered ${r.name}: +${r.data} data, +${r.credits} cr.`);
+        events |= EVENT_RELIC;
       }
     }
     const dockD = Math.hypot(ship.x - STATION.x, ship.y - STATION.y);

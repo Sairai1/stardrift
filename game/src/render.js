@@ -4,6 +4,7 @@
 // from the world's numbers — no images, no network — so a screenshot is the game itself.
 import { DOCK_RADIUS, FIELD, SHIP, STATION, SURVEY_RADIUS } from './config.js';
 import { createRandom } from './random.js';
+import { cometAt } from './world.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -326,6 +327,36 @@ export function createRenderer(canvas) {
     }
   }
 
+  // The comet: a bright head with a long tapered tail, crossing the Reach on the clock.
+  function drawComet(time) {
+    const c = cometAt(time);
+    if (!c) return;
+    const dx = 0.914;
+    const dy = 0.406;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const tail = ctx.createLinearGradient(c.x, c.y, c.x - dx * 190, c.y - dy * 190);
+    tail.addColorStop(0, 'rgba(180,220,255,0.55)');
+    tail.addColorStop(0.6, 'rgba(120,170,255,0.18)');
+    tail.addColorStop(1, 'rgba(120,170,255,0)');
+    ctx.strokeStyle = tail;
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(c.x, c.y);
+    ctx.lineTo(c.x - dx * 190, c.y - dy * 190);
+    ctx.stroke();
+    const head = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, 26);
+    head.addColorStop(0, 'rgba(255,255,255,0.95)');
+    head.addColorStop(0.25, 'rgba(190,225,255,0.7)');
+    head.addColorStop(1, 'rgba(140,190,255,0)');
+    ctx.fillStyle = head;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawStation(state, time) {
     const s = STATION;
     const pulse = 0.5 + 0.5 * Math.sin(time * 2);
@@ -336,6 +367,17 @@ export function createRenderer(canvas) {
     ctx.beginPath();
     ctx.arc(s.x, s.y, 70, 0, Math.PI * 2);
     ctx.fill();
+    // Radar sweep: a slow rotating wedge from the hub.
+    if (typeof ctx.createConicGradient === 'function') {
+      const sweep = ctx.createConicGradient(time * 0.5, s.x, s.y);
+      sweep.addColorStop(0, 'rgba(127,212,255,0.13)');
+      sweep.addColorStop(0.14, 'rgba(127,212,255,0)');
+      sweep.addColorStop(1, 'rgba(127,212,255,0)');
+      ctx.fillStyle = sweep;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, DOCK_RADIUS, 0, Math.PI * 2);
+      ctx.fill();
+    }
     // Docking ring.
     ctx.strokeStyle = 'rgba(127,212,255,0.45)';
     ctx.lineWidth = 1.5;
@@ -356,10 +398,14 @@ export function createRenderer(canvas) {
       ctx.moveTo(10, 0);
       ctx.lineTo(34, 0);
       ctx.stroke();
+      // Blinking beacon on the arm tip.
+      ctx.save();
+      ctx.globalAlpha = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(time * 3 + i * 2.1));
       ctx.fillStyle = '#ffd76a';
       ctx.beginPath();
       ctx.arc(36, 0, 3, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
     ctx.restore();
     // Hub: hexagon with a warm core.
@@ -435,6 +481,41 @@ export function createRenderer(canvas) {
       ctx.fillStyle = 'rgba(255,215,106,0.9)';
       ctx.fillText(`⛏ ${Math.ceil(a.ore)}`, Math.max(30, Math.min(FIELD.width - 30, a.x)), a.y - a.r - 8);
     }
+  }
+
+  // An ancient relic: a slowly spinning golden diamond with a pulsing halo and its name.
+  function drawRelic(r, time) {
+    const pulse = 0.6 + 0.4 * Math.sin(time * 2.5 + r.phase);
+    ctx.save();
+    ctx.globalAlpha = pulse * 0.55;
+    const halo = ctx.createRadialGradient(r.x, r.y, 0, r.x, r.y, 30);
+    halo.addColorStop(0, 'rgba(255,215,106,0.55)');
+    halo.addColorStop(1, 'rgba(255,215,106,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = 0.7 + 0.3 * pulse;
+    ctx.translate(r.x, r.y);
+    ctx.rotate(time * 0.8 + r.phase);
+    ctx.fillStyle = '#ffd76a';
+    ctx.beginPath();
+    ctx.moveTo(0, -11);
+    ctx.lineTo(8, 0);
+    ctx.lineTo(0, 11);
+    ctx.lineTo(-8, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#fff3c4';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+    ctx.textAlign = 'center';
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(255,215,106,0.9)';
+    ctx.fillText(`✦ ${r.name}`, r.x, r.y + 26);
   }
 
   function drawShip(state, time) {
@@ -590,6 +671,7 @@ export function createRenderer(canvas) {
       ['CREDITS', `${state.credits.toLocaleString('en-US')} cr`],
       ['ORE', `${Math.floor(state.ore)}`],
       ['DATA', `${state.data}`],
+      ['RELICS', `${state.relicsRecovered} / 3`],
       ['WORLDS', `${state.surveyed} / 6`],
     ];
     let fx = FIELD.width - 16;
@@ -689,7 +771,7 @@ export function createRenderer(canvas) {
     ctx.fillText('D E E P   F I E L D   S U R V E Y', FIELD.width / 2, 296);
     ctx.font = '15px system-ui, sans-serif';
     ctx.fillStyle = 'rgba(210,230,250,0.9)';
-    ctx.fillText('Six uncharted worlds. One small ship. Survey them all and bring the finds home.', FIELD.width / 2, 336);
+    ctx.fillText('Six uncharted worlds, lost relics and a wandering comet. One small ship — survey them all.', FIELD.width / 2, 336);
     const blink = 0.6 + 0.4 * Math.sin(state.time * 3);
     ctx.globalAlpha = blink;
     ctx.fillStyle = '#ffd76a';
@@ -734,6 +816,7 @@ export function createRenderer(canvas) {
       ['Credits earned', `${state.credits.toLocaleString('en-US')} cr`],
       ['Ore mined', `${Math.floor(state.ore)}`],
       ['Data recovered', `${state.data}`],
+      ['Relics recovered', `${state.relicsRecovered} / 3`],
       ['Worlds surveyed', `${state.surveyed} / 6`],
       ['Mission time', `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`],
     ];
@@ -783,10 +866,14 @@ export function createRenderer(canvas) {
     ctx.fillStyle = '#03040a';
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
     drawSky(state.time);
+    drawComet(state.time);
     drawStation(state, state.time);
     for (const p of state.planets) drawPlanet(p, state.time);
     for (const a of state.asteroids) drawAsteroid(a, state.ship.x, state.ship.y);
     for (const p of state.planets) drawPlanetLabel(p);
+    for (const r of state.relics) {
+      if (!r.recovered) drawRelic(r, state.time);
+    }
     for (const c of state.cells) {
       if (!c.active) continue;
       const pulse = 0.6 + 0.4 * Math.sin(state.time * 3 + c.phase);

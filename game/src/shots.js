@@ -59,6 +59,17 @@ function nearestCell(state) {
   return best;
 }
 
+function nearestRelic(state) {
+  let best = null;
+  let bestD = Infinity;
+  for (const r of state.relics) {
+    if (r.recovered) continue;
+    const d = Math.hypot(state.ship.x - r.x, state.ship.y - r.y);
+    if (d < bestD) { bestD = d; best = r; }
+  }
+  return best;
+}
+
 /**
  * The autopilot's orders. Low fuel goes to a cell or home; otherwise it flies to the nearest
  * unsurveyed world and holds inside its ring until the scan completes, then moves on. When
@@ -77,6 +88,11 @@ function autopilot(state, mode) {
     const out = seek(state, rock.x, rock.y, 170);
     out.mine = Math.hypot(ship.x - rock.x, ship.y - rock.y) < 105;
     return out;
+  }
+  // A relic close by is worth the detour: it pays data and credits.
+  const relic = nearestRelic(state);
+  if (relic && Math.hypot(ship.x - relic.x, ship.y - relic.y) < 220) {
+    return seek(state, relic.x, relic.y, 220);
   }
   const planet = nearestPlanet(state);
   if (!planet) {
@@ -117,8 +133,15 @@ export function stageShot(name, world) {
       if (mined >= 12 && world.state.particles.length > 4) break;
       if (events & EVENT_OVER) break;
     }
+    // Hold the frame with the beam live: keep working the rock (or the next one, if it
+    // ran dry) until the beam is on and the sparks are flying.
+    let hold = 0;
+    while (hold < 120) {
+      world.step(STEP, autopilot(world.state, 'mine'), false);
+      hold += 1;
+      if (world.state.mining && world.state.particles.length > 8) break;
+    }
     world.state.pulses.push({ x: world.state.ship.x, y: world.state.ship.y, r: 24, maxR: 180, life: 0.9, maxLife: 0.9 });
-    for (let i = 0; i < 30; i += 1) world.step(STEP, { x: 0, y: 0, mine: true }, false);
     return { screen: SCREEN_PLAY, best: 0 };
   }
   if (name === 'end') {

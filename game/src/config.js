@@ -35,6 +35,21 @@ export const PLANETS = [
 ];
 
 export const STATION = { x: 640, y: 360, name: 'Meridian Station' };
-export const ASTEROID_COUNT = 14;
+export const ASTEROID_COUNT = 20;
 export const CELL_COUNT = 6;
 export const ORE_PRICE = 3;
+
+// Ancient relics drifting in the open field: fly close to recover one. Each names itself in
+// the log, so a screenshot's log is a record of real finds.
+export const RELIC_COUNT = 3;
+export const RELICS = [
+  { name: 'Derelict Probe', data: 25, credits: 60 },
+  { name: 'Data Cache', data: 30, credits: 80 },
+  { name: 'Alien Artifact', data: 35, credits: 100 },
+];
+export const RELIC_RADIUS = 32;
+
+// The comet: a bright wanderer crossing the Reach. Its path is a pure function of the clock,
+// so the same seed and the same moment always show it in the same place.
+export const COMET_PERIOD = 56;
+export const COMET_CROSS = 50;
